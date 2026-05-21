@@ -7,58 +7,81 @@ import { PDFDocument } from "pdf-lib";
 const INPUT_DIR = join(import.meta.dir, "input");
 const OUTPUT_DIR = join(import.meta.dir, "output");
 const DPI = 200;
-const SCALE = DPI / 72; // MuPDF works in 72-dpi point space internally
+const SCALE = DPI / 72; // MuPDF internal space is 72 dpi
 
-type Rect = [number, number, number, number]; // [x0, y0, x1, y1] in PDF points
+/** Bounding box already in rendered-pixmap pixel coordinates. */
+interface PixelRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
 
 /**
- * Walk the page's StructuredText to collect the bounding boxes of all
- * embedded raster images. These areas will be excluded from inversion.
+ * Run the page through a custom Device to intercept every fillImage /
+ * fillImageMask callback. This is the only reliable way to catch images that
+ * live inside Form XObjects, patterns, or other indirect PDF containers that
+ * toStructuredText() misses.
+ *
+ * We pass the same SCALE matrix that we use for rendering, so the ctm values
+ * MuPDF hands back are already in pixmap-pixel space — no manual Y-flip or
+ * page-origin offsetting needed.
  */
-function collectImageRects(page: mupdf.Page): Rect[] {
-  const rects: Rect[] = [];
-  page.toStructuredText("preserve-images").walk({
-    onImageBlock(bbox) {
-      rects.push([bbox[0], bbox[1], bbox[2], bbox[3]]);
+function collectImageRects(page: mupdf.Page): PixelRect[] {
+  const rects: PixelRect[] = [];
+  const PADDING = 3; // extra pixels around each rect to absorb anti-aliasing
+
+  /** Transform the image's unit-square corners through ctm to get the bbox. */
+  function addRect(ctm: mupdf.Matrix) {
+    const [a, b, c, d, e, f] = ctm;
+    // The four corners of the unit square [0,0]-[1,1] under the affine ctm:
+    const xs = [e, a + e, c + e, a + c + e];
+    const ys = [f, b + f, d + f, b + d + f];
+    rects.push({
+      left:   Math.max(0, Math.floor(Math.min(...xs)) - PADDING),
+      top:    Math.max(0, Math.floor(Math.min(...ys)) - PADDING),
+      right:  Math.ceil(Math.max(...xs)) + PADDING,
+      bottom: Math.ceil(Math.max(...ys)) + PADDING,
+    });
+  }
+
+  const device = new mupdf.Device({
+    // Raster image drawn directly
+    fillImage(
+      _image: mupdf.Image,
+      ctm: mupdf.Matrix,
+      _alpha: number
+    ) {
+      addRect(ctm);
+    },
+    // Image used as a stencil mask (still occupies the same pixel area)
+    fillImageMask(
+      _image: mupdf.Image,
+      ctm: mupdf.Matrix,
+      _colorspace: mupdf.ColorSpace,
+      _color: number[],
+      _alpha: number
+    ) {
+      addRect(ctm);
     },
   });
+
+  // Run with the same scale matrix we use for toPixmap() so ctm is in pixels
+  page.run(device, mupdf.Matrix.scale(SCALE, SCALE));
+  device.close();
+
   return rects;
 }
 
 /**
- * Convert PDF point coordinates → rendered pixmap pixel coordinates.
- *
- * MuPDF renders with origin at top-left; PDF coordinate origin is bottom-left.
- * The page height (in points) is needed to flip the Y axis.
- */
-function pdfRectToPixels(
-  rect: Rect,
-  pageH: number,
-  scale: number
-): { left: number; top: number; right: number; bottom: number } {
-  const [x0, y0, x1, y1] = rect;
-  return {
-    left: Math.max(0, Math.floor(x0 * scale)),
-    // PDF y=0 is at bottom; pixmap y=0 is at top → flip
-    top: Math.max(0, Math.floor((pageH - y1) * scale)),
-    right: Math.ceil(x1 * scale),
-    bottom: Math.ceil((pageH - y0) * scale),
-  };
-}
-
-/**
- * Apply a true dark-mode transform to a rendered PNG:
- *  - Every pixel that is NOT inside an image region is converted to greyscale
- *    and its luminance is inverted (white→black, black→white).
- *  - Pixels inside image regions are left completely untouched.
- *
- * This gives a clean black-background / white-text result while keeping
- * photos and diagrams exactly as they appeared in the original PDF.
+ * Per-pixel dark-mode transform:
+ *   • Pixels inside any image rect  → left completely untouched
+ *   • All other pixels              → greyscale + luminance-inverted
+ *                                     (white bg → black, dark text → white)
  */
 async function applyDarkMode(
   pngBytes: Uint8Array,
-  imageRects: Rect[],
-  pageH: number
+  imageRects: PixelRect[]
 ): Promise<Buffer> {
   const { data, info } = await sharp(pngBytes)
     .ensureAlpha()
@@ -68,37 +91,27 @@ async function applyDarkMode(
   const { width, height, channels } = info; // channels === 4 (RGBA)
   const pixels = new Uint8Array(data);
 
-  // Pre-compute image regions in pixel space
-  const imagePixelRects = imageRects.map((r) =>
-    pdfRectToPixels(r, pageH, SCALE)
-  );
-
   for (let row = 0; row < height; row++) {
-    // Fast row-level check: is this row inside any image region?
-    const rowRegions = imagePixelRects.filter(
-      (r) => row >= r.top && row < r.bottom
-    );
+    // Pre-filter rects that overlap this row (avoids redundant .some() work)
+    const rowRects = imageRects.filter((r) => row >= r.top && row < r.bottom);
 
     for (let col = 0; col < width; col++) {
-      // If this pixel falls inside a preserved image region, skip it
-      const inImage = rowRegions.some(
-        (r) => col >= r.left && col < r.right
-      );
-      if (inImage) continue;
+      // Skip pixels that fall inside a preserved image region
+      if (rowRects.some((r) => col >= r.left && col < r.right)) continue;
 
       const i = (row * width + col) * channels;
       const r = pixels[i]!;
       const g = pixels[i + 1]!;
       const b = pixels[i + 2]!;
 
-      // Convert to luminance (perceptual weights) then invert
+      // Perceptual luminance → invert → store as neutral grey
       const lum = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
       const inv = 255 - lum;
 
-      pixels[i] = inv;
+      pixels[i]     = inv;
       pixels[i + 1] = inv;
       pixels[i + 2] = inv;
-      // alpha (pixels[i+3]) is untouched
+      // alpha (pixels[i+3]) untouched
     }
   }
 
@@ -110,9 +123,8 @@ async function applyDarkMode(
     .toBuffer();
 }
 
-/**
- * Convert a single PDF file to dark mode and write it to outputPath.
- */
+// ── per-file conversion ───────────────────────────────────────────────────────
+
 async function convertPdf(inputPath: string, outputPath: string) {
   const fileData = await Bun.file(inputPath).arrayBuffer();
   const doc = mupdf.Document.openDocument(
@@ -127,25 +139,24 @@ async function convertPdf(inputPath: string, outputPath: string) {
 
   for (let i = 0; i < pageCount; i++) {
     const page = doc.loadPage(i);
-    const [, , w, h] = page.getBounds(); // w, h in PDF points
+    const [, , w, h] = page.getBounds(); // page dimensions in PDF points
 
-    // Collect image bounding boxes before rendering
+    // 1. Collect image rects in pixel space via Device callbacks
     const imageRects = collectImageRects(page);
 
-    // Render the page at target DPI
+    // 2. Render page at target DPI
     const pixmap = page.toPixmap(
       mupdf.Matrix.scale(SCALE, SCALE),
       mupdf.ColorSpace.DeviceRGB,
-      false, // no alpha channel in pixmap
+      false, // no alpha in pixmap
       true   // include annotations
     );
-
     const pngBytes = pixmap.asPNG();
 
-    // Apply smart dark-mode: invert document areas, preserve image areas
-    const processed = await applyDarkMode(pngBytes, imageRects, h);
+    // 3. Selective dark-mode transform
+    const processed = await applyDarkMode(pngBytes, imageRects);
 
-    // Embed into the output PDF at the original page dimensions
+    // 4. Embed processed page into output PDF at original dimensions
     const img = await outPdf.embedPng(processed);
     const pdfPage = outPdf.addPage([w, h]);
     pdfPage.drawImage(img, { x: 0, y: 0, width: w, height: h });
