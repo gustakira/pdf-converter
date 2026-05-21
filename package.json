@@ -1,0 +1,21 @@
+{
+  "name": "pdf-converter",
+  "description": "Convert PDFs to dark mode using Bun + MuPDF + Sharp",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "convert": "bun run index.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "mupdf": "^1.27.0",
+    "pdf-lib": "^1.17.1",
+    "sharp": "^0.34.5"
+  }
+}

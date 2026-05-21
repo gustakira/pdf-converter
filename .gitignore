@@ -1,0 +1,12 @@
+# dependencies
+node_modules/
+
+# output
+*.log
+
+# bun
+bun.lock
+
+# input/output PDF folders
+input/
+output/
