@@ -1,6 +1,6 @@
 # PDF → Dark Mode Converter
 
-Converts PDF files to dark mode using colour inversion + tinting.
+Converts PDF files to true dark mode: black background, white text — images untouched.
 
 ## Setup
 
@@ -25,9 +25,10 @@ Output files are named `<original>_dark.pdf`.
 
 ## How it works
 
-1. **MuPDF** renders each PDF page to a high-res PNG (200 DPI)
-2. **Sharp** inverts the colours and applies a subtle dark tint so the result feels like a proper dark theme rather than a raw negative
-3. **pdf-lib** reassembles the processed images into a new PDF preserving original page dimensions
+1. **MuPDF** walks the page's structured content to collect the bounding boxes of all embedded raster images
+2. **MuPDF** renders the page at 200 DPI to a PNG
+3. **Per-pixel transform**: every pixel outside an image region is converted to greyscale and luminance-inverted (white→black, black→white). Pixels inside image regions are left completely untouched
+4. **pdf-lib** reassembles the pages into a new PDF preserving original dimensions
 
 ## Stack
 
