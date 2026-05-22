@@ -13,7 +13,13 @@ const boldFont = await pdf.embedFont(StandardFonts.HelveticaBold);
 const page = pdf.addPage([612, 792]); // US Letter
 
 // White background (default)
-page.drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: rgb(1, 1, 1) });
+page.drawRectangle({
+  x: 0,
+  y: 0,
+  width: 612,
+  height: 792,
+  color: rgb(1, 1, 1),
+});
 
 // Title
 page.drawText("Sample Document", {
@@ -39,13 +45,31 @@ const lines = [
 
 let y = 650;
 for (const line of lines) {
-  page.drawText(line, { x: 72, y, size: 13, font, color: rgb(0.15, 0.15, 0.15) });
+  page.drawText(line, {
+    x: 72,
+    y,
+    size: 13,
+    font,
+    color: rgb(0.15, 0.15, 0.15),
+  });
   y -= 22;
 }
 
 // A coloured box
-page.drawRectangle({ x: 72, y: 340, width: 200, height: 60, color: rgb(0.2, 0.5, 0.9) });
-page.drawText("Coloured element", { x: 90, y: 362, size: 14, font: boldFont, color: rgb(1, 1, 1) });
+page.drawRectangle({
+  x: 72,
+  y: 340,
+  width: 200,
+  height: 60,
+  color: rgb(0.2, 0.5, 0.9),
+});
+page.drawText("Coloured element", {
+  x: 90,
+  y: 362,
+  size: 14,
+  font: boldFont,
+  color: rgb(1, 1, 1),
+});
 
 const bytes = await pdf.save();
 await Bun.write(join(dir, "test.pdf"), bytes);

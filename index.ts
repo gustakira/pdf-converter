@@ -38,20 +38,16 @@ function collectImageRects(page: mupdf.Page): PixelRect[] {
     const xs = [e, a + e, c + e, a + c + e];
     const ys = [f, b + f, d + f, b + d + f];
     rects.push({
-      left:   Math.max(0, Math.floor(Math.min(...xs)) - PADDING),
-      top:    Math.max(0, Math.floor(Math.min(...ys)) - PADDING),
-      right:  Math.ceil(Math.max(...xs)) + PADDING,
+      left: Math.max(0, Math.floor(Math.min(...xs)) - PADDING),
+      top: Math.max(0, Math.floor(Math.min(...ys)) - PADDING),
+      right: Math.ceil(Math.max(...xs)) + PADDING,
       bottom: Math.ceil(Math.max(...ys)) + PADDING,
     });
   }
 
   const device = new mupdf.Device({
     // Raster image drawn directly
-    fillImage(
-      _image: mupdf.Image,
-      ctm: mupdf.Matrix,
-      _alpha: number
-    ) {
+    fillImage(_image: mupdf.Image, ctm: mupdf.Matrix, _alpha: number) {
       addRect(ctm);
     },
     // Image used as a stencil mask (still occupies the same pixel area)
@@ -60,7 +56,7 @@ function collectImageRects(page: mupdf.Page): PixelRect[] {
       ctm: mupdf.Matrix,
       _colorspace: mupdf.ColorSpace,
       _color: number[],
-      _alpha: number
+      _alpha: number,
     ) {
       addRect(ctm);
     },
@@ -81,7 +77,7 @@ function collectImageRects(page: mupdf.Page): PixelRect[] {
  */
 async function applyDarkMode(
   pngBytes: Uint8Array,
-  imageRects: PixelRect[]
+  imageRects: PixelRect[],
 ): Promise<Buffer> {
   const { data, info } = await sharp(pngBytes)
     .ensureAlpha()
@@ -108,7 +104,7 @@ async function applyDarkMode(
       const lum = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
       const inv = 255 - lum;
 
-      pixels[i]     = inv;
+      pixels[i] = inv;
       pixels[i + 1] = inv;
       pixels[i + 2] = inv;
       // alpha (pixels[i+3]) untouched
@@ -129,7 +125,7 @@ async function convertPdf(inputPath: string, outputPath: string) {
   const fileData = await Bun.file(inputPath).arrayBuffer();
   const doc = mupdf.Document.openDocument(
     new Uint8Array(fileData) as unknown as Buffer,
-    "application/pdf"
+    "application/pdf",
   );
 
   const pageCount = doc.countPages();
@@ -149,7 +145,7 @@ async function convertPdf(inputPath: string, outputPath: string) {
       mupdf.Matrix.scale(SCALE, SCALE),
       mupdf.ColorSpace.DeviceRGB,
       false, // no alpha in pixmap
-      true   // include annotations
+      true, // include annotations
     );
     const pngBytes = pixmap.asPNG();
 
@@ -176,7 +172,7 @@ async function main() {
   await mkdir(OUTPUT_DIR, { recursive: true });
 
   const files = (await readdir(INPUT_DIR)).filter((f) =>
-    f.toLowerCase().endsWith(".pdf")
+    f.toLowerCase().endsWith(".pdf"),
   );
 
   if (files.length === 0) {

@@ -10,3 +10,10 @@ bun.lock
 # input/output PDF folders
 input/
 output/
+
+# Misc
+.DS_Store
+*.pem
+.env
+.env.*
+!.env.example
