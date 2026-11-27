@@ -23,7 +23,28 @@ bun run index.ts
 
 Output files are named `<original>_dark.pdf`.
 
-## How it works
+## PDF → EPUB
+
+Also converts PDFs into reflowable EPUB 3 e-books:
+
+```bash
+bun run epub
+# set the book language (default: und)
+bun run epub.ts --lang=pt-BR
+```
+
+Output files are named `<original>.epub` in `./output/`.
+
+- Text is extracted with MuPDF and reflowed into paragraphs (line breaks and hyphenation joined, paragraphs split by page breaks merged)
+- Headings (`h1`–`h3`) are detected from font size relative to the body text; bold/italic are preserved; bullet lines become lists
+- Repeating headers/footers and page numbers are removed
+- Embedded images are extracted (deduplicated); the first page is rendered as the cover
+- Chapters and the table of contents come from the PDF outline (bookmarks); without one, the book is split every 10 pages
+- No colors are forced, so the e-reader's own dark/sepia themes work
+
+Scanned PDFs (images only, no text layer) will produce an EPUB with just the page images, since there's no OCR.
+
+## How it works (dark mode)
 
 1. **MuPDF** walks the page's structured content to collect the bounding boxes of all embedded raster images
 2. **MuPDF** renders the page at 200 DPI to a PNG

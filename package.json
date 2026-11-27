@@ -5,7 +5,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "convert": "bun run index.ts"
+    "convert": "bun run index.ts",
+    "epub": "bun run epub.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"
